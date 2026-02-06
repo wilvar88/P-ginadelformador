@@ -1,0 +1,1047 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Formador</title>
+    <link rel="stylesheet" href="css/style.css">
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="js/pdf.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+            background: url('assets/backgrounds/Backgrounds.png') no-repeat center center fixed;
+            background-size: cover;
+        }
+
+        .top-bar {
+            height: 70px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+            position: relative;
+            z-index: 200000;
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(15px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .main-content {
+            flex: 1;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 10px;
+            overflow: hidden;
+        }
+
+        #presentation-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transform: none !important;
+            /* Fix for reported rotation bug */
+            rotate: 0deg !important;
+        }
+
+        #pdf-render-canvas,
+        #drawing-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            transform: none !important;
+            rotate: 0deg !important;
+        }
+
+        #drawing-canvas {
+            z-index: 50;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        #pdf-render-canvas {
+            z-index: 1;
+            display: none;
+        }
+
+        .dock-container {
+            height: 100px;
+            display: flex;
+            justify-content: center;
+            padding-bottom: 20px;
+            position: relative;
+            z-index: 200000;
+            /* Ensure dock is above widgets */
+        }
+
+        .dock {
+            display: flex;
+            gap: 20px;
+            padding: 10px 40px;
+            border-radius: 30px;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.4);
+        }
+
+        .dock-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            color: white;
+            cursor: pointer;
+            width: 65px;
+            transition: 0.3s;
+        }
+
+        .dock-item i {
+            font-size: 2.2rem;
+            margin-bottom: 5px;
+            background: linear-gradient(135deg, #fff, #aaa);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .dock-item:hover {
+            transform: translateY(-10px);
+        }
+
+        .logo-1,
+        .logo-2 {
+            height: 45px !important;
+            width: auto;
+            max-width: 200px;
+            object-fit: contain;
+            vertical-align: middle;
+        }
+
+        /* THEATER CURTAIN IMPROVED */
+        #effect-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 900;
+            display: none;
+            overflow: hidden;
+        }
+
+        .curtain-panel {
+            position: absolute;
+            top: 0;
+            width: 50%;
+            height: 100%;
+            background: #001E47;
+            background-image: repeating-linear-gradient(to right,
+                    rgba(0, 0, 0, 0) 0%,
+                    rgba(0, 0, 0, 0.2) 5%,
+                    rgba(0, 0, 0, 0) 10%);
+            box-shadow: inset 0 0 100px rgba(0, 0, 0, 0.5);
+            transition: transform 1.5s cubic-bezier(0.4, 0, 0.2, 1);
+            border: 1px solid rgba(0, 0, 0, 0.3);
+        }
+
+        .curtain-left {
+            left: 0;
+            transform-origin: left;
+            border-right: 5px solid #000214;
+        }
+
+        .curtain-right {
+            right: 0;
+            transform-origin: right;
+            border-left: 5px solid #000214;
+        }
+
+        #effect-overlay.active .curtain-left {
+            transform: scaleX(1);
+        }
+
+        #effect-overlay.active .curtain-right {
+            transform: scaleX(1);
+        }
+
+        #effect-overlay.open .curtain-left {
+            transform: scaleX(0);
+        }
+
+        #effect-overlay.open .curtain-right {
+            transform: scaleX(0);
+        }
+
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(5px);
+        }
+
+        .modal-box {
+            padding: 40px;
+            text-align: center;
+            width: 500px;
+            max-width: 95%;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .slide-controls {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            display: flex;
+            gap: 15px;
+            z-index: 100;
+        }
+
+        .control-btn {
+            width: 55px;
+            height: 55px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.8rem;
+            backdrop-filter: blur(15px);
+            transition: 0.2s;
+        }
+
+        .control-btn:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: scale(1.1);
+        }
+
+        .tool-btn.active {
+            background: var(--primary-color) !important;
+            box-shadow: 0 0 15px var(--primary-color);
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- MASTER WIDGET OVERLAY (Must be first for some browsers, or last - but with absolute highest z-index) -->
+    <div id="widget-overlay" onclick="closeWidget()"
+        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; z-index:100000; background:rgba(0,0,0,0.95); cursor:pointer;">
+        <iframe id="widget-iframe" onclick="event.stopPropagation()"
+            style="width:100%; height:100%; border:none; position:absolute; top:0; left:0; z-index:100000; pointer-events:auto;"></iframe>
+        <button onclick="event.stopPropagation(); closeWidget();"
+            style="position:absolute; top:20px; right:20px; z-index:100005; width:80px; height:80px; border-radius:50%; background:#ff4444; color:white; border:4px solid white; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:3rem; transition:0.3s; box-shadow: 0 5px 30px rgba(0,0,0,1); pointer-events:auto;">
+            <i class="ph ph-x"></i>
+        </button>
+    </div>
+
+    <div class="top-bar">
+        <div style="display: flex; align-items: center;">
+            <i id="config-gear" class="ph ph-gear"
+                style="font-size: 1.8rem; cursor: pointer; margin-right: 20px; color: white; display: none;"
+                onclick="openConfigModal()"></i>
+            <img src="assets/logos/logo1.png" class="logo-1" onerror="this.style.display='none'">
+            <h2 style="font-weight: 300; letter-spacing: 1px;"> Plataforma del Formador <b
+                    style="color:var(--primary-color)">RB</b> - <span id="current-role-badge"
+                    style="font-size: 0.8rem; background: var(--primary-color); padding: 2px 8px; border-radius: 10px; font-weight: bold; vertical-align: middle;"></span>
+            </h2>
+        </div>
+        <div style="display: flex; align-items: center; gap: 20px;">
+            <img src="assets/logos/logo2.png" class="logo-2" style="height:35px;" onerror="this.style.display='none'">
+            <div id="conn-stat"
+                style="width: 12px; height: 12px; background: #66ff66; border-radius: 50%; box-shadow: 0 0 10px #66ff66;">
+            </div>
+            <div id="user-info"
+                style="display:flex; align-items:center; gap:10px; background:rgba(255,255,255,0.1); padding:5px 15px; border-radius:20px; cursor: pointer; position: relative;"
+                onclick="toggleUserDropdown()">
+                <div style="display:flex; flex-direction:column; align-items: flex-end;">
+                    <span id="user-name" style="font-size:0.9rem;">Formador</span>
+                    <span id="user-role-label" style="font-size: 0.65rem; opacity: 0.6;">Rol</span>
+                </div>
+                <img id="u-avatar" src="assets/avatar_placeholder.png"
+                    style="width: 35px; height: 35px; border-radius: 50%;">
+
+                <div id="user-dropdown" class="glass-panel"
+                    style="display:none; position: absolute; top: 110%; right: 0; width: 200px; padding: 10px; z-index: 1000; flex-direction: column; gap: 5px;">
+                    <div id="switch-role-option" onclick="switchRole()"
+                        style="padding: 10px; border-radius: 8px; cursor: pointer; transition: 0.2s; display: flex; align-items: center; gap: 10px; font-size: 0.85rem;">
+                        <i class="ph ph-arrows-left-right"></i> Cambiar a <span id="other-role-name"></span>
+                    </div>
+                    <div onclick="logout()"
+                        style="padding: 10px; border-radius: 8px; cursor: pointer; transition: 0.2s; display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: #ff6b6b;">
+                        <i class="ph ph-sign-out"></i> Cerrar Sesión
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <div id="presentation-container">
+            <canvas id="pdf-render-canvas"></canvas>
+            <canvas id="drawing-canvas"></canvas>
+            <div id="content-display"
+                style="width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; color: rgba(255,255,255,0.2); font-size: 2.5rem; text-align: center; padding: 40px;">
+                Seleccione una herramienta o cargue una presentación para comenzar.
+            </div>
+
+            <div class="slide-controls" id="slide-ctrls" style="display:none;">
+                <button class="control-btn" onclick="prevSlide()"><i class="ph ph-caret-left"></i></button>
+                <div
+                    style="background:rgba(0,0,0,0.6); padding:0 25px; border-radius:35px; display:flex; align-items:center; color:white; border:1px solid rgba(255,255,255,0.2);">
+                    <span id="slide-num" style="font-size:1.2rem; font-weight:bold;">1</span> <span
+                        style="margin:0 8px; opacity:0.5;">/</span> <span id="slide-total" style="opacity:0.8;">?</span>
+                </div>
+                <button class="control-btn" onclick="nextSlide()"><i class="ph ph-caret-right"></i></button>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- TOP DOCK PALETTE -->
+    <div id="dock-tab"
+        style="position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 100px; height: 20px; background: rgba(255,255,255,0.2); border-radius: 0 0 10px 10px; cursor: pointer; z-index: 2999; display: none; justify-content: center; align-items: center;"
+        onclick="showDock()">
+        <i class="ph ph-caret-down" style="color: white;"></i>
+    </div>
+
+    <div class="glass-panel" id="main-dock"
+        style="position: absolute; top: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 15px; padding: 10px 20px; z-index: 200000; border-radius: 50px; transition: transform 0.5s ease; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
+
+        <!-- 
+            GUIA PARA CAMBIAR ICONOS SVG:
+            Para usar un SVG en lugar de un icono 'ph ph-...', reemplaza la etiqueta <i></i> dentro del botón
+            por tu código <svg></svg>. Asegúrate de que el SVG tenga fill="currentColor" o stroke="currentColor"
+            para que herede el color blanco del botón.
+            Ejemplo: <button ...><svg ...>...</svg></button>
+        -->
+
+        <button class="tool-btn" id="btn-pointer" title="Puntero"
+            style="width: 45px; height: 45px; border-radius: 50%; border: none; background: rgba(255,255,255,0.1); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.4rem;"
+            onclick="setTool('pointer')"><i class="ph ph-cursor"></i></button>
+        <button class="tool-btn" id="btn-pen" title="Lápiz"
+            style="width: 45px; height: 45px; border-radius: 50%; border: none; background: rgba(255,255,255,0.1); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.4rem;"
+            onclick="setTool('pen')"><i class="ph ph-pencil-simple"></i></button>
+        <button class="tool-btn" id="btn-highlighter" title="Resaltador"
+            style="width: 45px; height: 45px; border-radius: 50%; border: none; background: rgba(255,255,255,0.1); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.4rem;"
+            onclick="setTool('highlighter')"><i class="ph ph-highlighter"></i></button>
+        <button class="tool-btn" title="Borrar Todo"
+            style="width: 45px; height: 45px; border-radius: 50%; border: none; background: rgba(255,255,255,0.1); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.4rem;"
+            onclick="clearCanvas()"><i class="ph ph-eraser ph-fill"></i></button>
+
+        <div style="width: 1px; height: 30px; background: rgba(255,255,255,0.2); align-self: center;"></div>
+
+        <button class="tool-btn" title="Cargar Presentación"
+            style="width: 45px; height: 45px; border-radius: 50%; border: none; background: rgba(255,255,255,0.1); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.4rem;"
+            onclick="togglePresentationModal()"><i class="ph ph-presentation"></i></button>
+
+        <button class="tool-btn" title="Pantalla Completa"
+            style="width: 45px; height: 45px; border-radius: 50%; border: none; background: rgba(255,255,255,0.1); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.4rem;"
+            onclick="toggleFullscreen()"><i class="ph ph-corners-out"></i></button>
+
+        <div style="width: 1px; height: 30px; background: rgba(255,255,255,0.2); align-self: center;"></div>
+
+        <button class="tool-btn" title="Cortina"
+            style="width: 45px; height: 45px; border-radius: 50%; border: none; background: rgba(255,255,255,0.1); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.4rem;"
+            onclick="triggerEffect('curtain')"><i class="ph ph-columns"></i></button>
+        <button class="tool-btn" title="Aplausos"
+            style="width: 45px; height: 45px; border-radius: 50%; border: none; background: rgba(255,255,255,0.1); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.4rem;"
+            onclick="triggerEffect('applause')"><i class="ph ph-hands-clapping"></i></button>
+        <button class="tool-btn" title="Silencio"
+            style="width: 45px; height: 45px; border-radius: 50%; border: none; background: rgba(255,255,255,0.1); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.4rem;"
+            onclick="triggerEffect('silence')"><i class="ph ph-speaker-slash"></i></button>
+        <button class="tool-btn" title="Redoblante"
+            style="width: 45px; height: 45px; border-radius: 50%; border: none; background: rgba(255,255,255,0.1); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.4rem;"
+            onclick="triggerEffect('drum')"><i class="ph ph-music-note-simple"></i></button>
+    </div>
+
+    <div class="dock-container">
+        <div class="dock">
+            <div class="dock-item" onclick="window.closeWidget()" title="Volver a Presentación"><i
+                    class="ph ph-monitor-play"></i></div>
+            <div class="dock-item" onclick="window.openWidget('ruleta')"><i class="ph ph-game-controller"></i></div>
+            <div class="dock-item" onclick="window.openWidget('memoria')" title="Memoria"><i class="ph ph-brain"></i>
+            </div>
+            <div class="dock-item" onclick="window.openWidget('encuestas')" title="Encuestas"><i
+                    class="ph ph-chart-bar"></i>
+            </div>
+            <div class="dock-item" onclick="window.openWidget('quiz')" title="Quiz"><i class="ph ph-exam"></i></div>
+            <div class="dock-item" onclick="window.openWidget('timer')" title="Temporizador"><i class="ph ph-timer"></i>
+            </div>
+            <div class="dock-item" onclick="toggleQR('Qr')" title="QR Participante"><i class="ph ph-qr-code"></i></div>
+        </div>
+    </div>
+
+    <!-- MODALS -->
+    <div id="config-modal" class="modal-overlay">
+        <div class="glass-panel modal-box">
+            <h2 style="margin-bottom:20px;">Configuración Central</h2>
+            <div style="text-align:left; display:grid; grid-template-columns: 1fr 1fr; gap:15px; margin-bottom:20px;">
+                <div class="glass-panel" style="padding:15px;">
+                    <label style="font-size:0.75rem; opacity:0.7;">USUARIOS (EXCEL)</label>
+                    <input type="file" id="users-file" style="display:none;" onchange="uploadUsers()">
+                    <button class="glass-btn" style="width:100%; margin-top:5px;"
+                        onclick="document.getElementById('users-file').click()">Subir Listado</button>
+                </div>
+                <div class="glass-panel" style="padding:15px;">
+                    <label style="font-size:0.75rem; opacity:0.7;">QUIZ (EXCEL)</label>
+                    <input type="file" id="quiz-file" style="display:none;" onchange="uploadQuiz()">
+                    <button class="glass-btn" style="width:100%; margin-top:5px;"
+                        onclick="document.getElementById('quiz-file').click()">Subir Cuestionario</button>
+                </div>
+                <div class="glass-panel" style="padding:15px; grid-column: span 2;">
+                    <label style="font-size:0.75rem; opacity:0.7;">ENCUESTA / SATISFACCIÓN (EXCEL)</label>
+                    <input type="file" id="survey-file" style="display:none;" onchange="uploadSurvey()">
+                    <button class="glass-btn" style="width:100%; margin-top:5px;"
+                        onclick="document.getElementById('survey-file').click()">Subir Formato de Encuesta</button>
+                </div>
+
+                <div class="glass-panel" style="padding:15px; text-align:center; grid-column: span 2;">
+                    <label style="font-size:0.75rem; opacity:0.7; display:block; margin-bottom:10px;">📱 QR CONTROL
+                        MÓVIL</label>
+                    <div style="display:flex; justify-content:center; flex-direction:column; align-items:center;">
+                        <img id="mobile-qr"
+                            style="width:140px; height:140px; background:white; padding:8px; border-radius:12px;">
+                        <p id="mobile-url"
+                            style="font-size:0.65rem; margin-top:10px; word-break:break-all; opacity:0.7; user-select:all; cursor:pointer;"
+                            onclick="navigator.clipboard.writeText(this.innerText); alert('Copiado!')"></p>
+                    </div>
+                </div>
+            </div>
+            <button class="glass-btn" onclick="logout()"
+                style="background: rgba(255, 65, 108, 0.4); width:100%; border-color: rgba(255,255,255,0.2);">Cerrar
+                Sesión Segura</button>
+            <button class="glass-btn" onclick="document.getElementById('config-modal').style.display='none'"
+                style="margin-top:20px; opacity:0.6;">Cerrar Panel</button>
+        </div>
+    </div>
+
+    <!-- widget-overlay moved to top -->
+
+    <!-- Curtain Overlay -->
+    <div id="effect-overlay">
+        <div class="curtain-panel curtain-left"></div>
+        <div class="curtain-panel curtain-right"></div>
+    </div>
+
+    <div id="presentation-modal" class="modal-overlay">
+        <div class="glass-panel modal-box">
+            <h2>Cargar Contenido</h2>
+            <input type="text" id="ppt-link" class="glass-input" placeholder="Pegar URL (Prezi, Canva, Youtube)">
+            <p style="margin:15px 0; opacity:0.5;">o</p>
+            <label class="glass-btn" style="display:block; cursor:pointer;">
+                Seleccionar PDF Local
+                <input type="file" id="ppt-file" style="display:none;" accept="application/pdf"
+                    onchange="loadPresentation()">
+            </label>
+
+            <div style="margin-top: 25px; border-top: 1px solid rgba(255,255,255,0.2); padding-top: 20px;">
+                <h3 style="font-size: 1rem; opacity: 0.8; margin-bottom: 15px;">Recientes</h3>
+                <div id="history-list" style="max-height: 150px; overflow-y: auto; text-align: left;">
+                    <!-- History Items will be injected here -->
+                </div>
+            </div>
+            <br>
+            <button class="glass-btn" onclick="togglePresentationModal()">Cancelar</button>
+        </div>
+    </div>
+
+    <div id="qr-modal" class="modal-overlay" onclick="toggleQR()">
+        <div class="glass-panel modal-box" onclick="event.stopPropagation()">
+            <h3 style="margin-bottom:20px;">Escanea para participar</h3>
+            <img id="qr-image" style="width:250px; background:white; padding:10px; border-radius:15px;">
+            <p id="qr-text" style="margin-top:20px; color:#aaa; font-family:monospace;"></p>
+        </div>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'js/pdf.worker.js';
+        const socket = io();
+
+        const canvas = document.getElementById('drawing-canvas');
+        const ctx = canvas.getContext('2d');
+        const pdfCanvas = document.getElementById('pdf-render-canvas');
+        const contentDisplay = document.getElementById('content-display');
+        const container = document.getElementById('presentation-container');
+
+        let currentTool = 'pointer';
+        let isDrawing = false;
+        let pdfDoc = null;
+        let pageNum = 1;
+        let lastX = 0, lastY = 0;
+
+        const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
+        const currentUsername = currentUser.email || currentUser.name || 'default';
+
+        if (!currentUser.name) window.location.href = 'index.html';
+        document.getElementById('user-name').innerText = currentUser.name;
+        document.getElementById('user-role-label').innerText = currentUser.role;
+        document.getElementById('current-role-badge').innerText = currentUser.role;
+
+        // Show config gear only for Admin
+        // Show config gear for all users who are logged in
+        document.getElementById('config-gear').style.display = 'block';
+
+
+        // Setup Role Switch
+        if (currentUser.isDualRole) {
+            const otherRole = currentUser.role === 'Administrador' ? 'Formador' : 'Administrador';
+            document.getElementById('other-role-name').innerText = otherRole;
+        } else if (document.getElementById('switch-role-option')) {
+            document.getElementById('switch-role-option').style.display = 'none';
+        }
+
+        function toggleUserDropdown() {
+            const d = document.getElementById('user-dropdown');
+            d.style.display = (d.style.display === 'flex') ? 'none' : 'flex';
+        }
+
+        function switchRole() {
+            const otherRole = currentUser.role === 'Administrador' ? 'Formador' : 'Administrador';
+            currentUser.role = otherRole;
+            localStorage.setItem('currentUser', JSON.stringify(currentUser));
+            location.reload();
+        }
+
+        function logout() { localStorage.removeItem('currentUser'); window.location.href = 'index.html'; }
+        function openConfigModal() { document.getElementById('config-modal').style.display = 'flex'; }
+        function togglePresentationModal() {
+            const m = document.getElementById('presentation-modal');
+            m.style.display = (m.style.display === 'flex') ? 'none' : 'flex';
+            if (m.style.display === 'flex') loadHistory();
+        }
+        function toggleQR() { document.getElementById('qr-modal').style.display = (document.getElementById('qr-modal').style.display === 'flex') ? 'none' : 'flex'; }
+
+        fetch('/api/config').then(r => r.json()).then(d => {
+            const participantUrl = `http://${d.ip}:${d.port}/participant.html?host=${encodeURIComponent(currentUsername)}`;
+            document.getElementById('qr-image').src = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(participantUrl)}`;
+            document.getElementById('qr-text').innerText = participantUrl;
+
+            // Generate Mobile QR
+            const mobileUrl = `http://${d.ip}:${d.port}/mobile.html?host=${encodeURIComponent(currentUsername)}`;
+            if (document.getElementById('mobile-qr')) {
+                document.getElementById('mobile-qr').src = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(mobileUrl)}`;
+                document.getElementById('mobile-url').innerText = mobileUrl;
+            }
+        });
+
+        // IDENTIFY AS HOST
+        console.log('[DASHBOARD] Identifying as host:', currentUsername);
+        socket.emit('host-identify', currentUsername);
+
+        // KEYBOARD
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight') nextSlide();
+            if (e.key === 'ArrowLeft') prevSlide();
+        });
+
+        // SYNC HANDLERS
+        socket.on('syncState', (state) => {
+            console.log('[DASHBOARD] Received syncState:', state);
+            if (state.currentSlide && state.currentSlide !== pageNum) {
+                if (pdfDoc) {
+                    pageNum = state.currentSlide;
+                    renderPage(pageNum);
+                    document.getElementById('slide-num').innerText = pageNum;
+                } else {
+                    pageNum = state.currentSlide;
+                }
+            }
+        });
+
+        socket.on('slideChanged', (n) => {
+            console.log('[DASHBOARD] ⚡ Received slideChanged event:', n);
+            if (pdfDoc && n <= pdfDoc.numPages && n >= 1) {
+                pageNum = n;
+                renderPage(pageNum);
+                document.getElementById('slide-num').innerText = pageNum;
+            } else if (!pdfDoc) {
+                pageNum = n;
+            }
+        });
+
+        socket.on('reaction', (emoji) => {
+            console.log('[DASHBOARD] ⚡ Received reaction:', emoji);
+            sounds.reaction.currentTime = 0;
+            sounds.reaction.play().catch(() => { });
+            showVisualEmoji(emoji, 1);
+        });
+
+        socket.on('host-nextSlide', () => nextSlide()); // Redundant but kept for safety
+        socket.on('host-prevSlide', () => prevSlide()); // Redundant but kept for safety
+
+        function parseExcel(file, callback) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                const json = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
+                callback(json);
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function uploadUsers() {
+            parseExcel(document.getElementById('users-file').files[0], (json) => {
+                fetch('/api/users/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(json) }).then(() => alert("Usuarios cargados"));
+            });
+        }
+        function uploadQuiz() {
+            parseExcel(document.getElementById('quiz-file').files[0], (json) => {
+                fetch('/api/quiz/upload', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user: currentUsername, data: json })
+                }).then(() => alert("Quiz cargado"));
+            });
+        }
+        function uploadSurvey() {
+            parseExcel(document.getElementById('survey-file').files[0], (json) => {
+                fetch('/api/survey/upload', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user: currentUsername, data: json })
+                }).then(() => alert("Encuesta cargada"));
+            });
+        }
+
+        function loadPresentation() {
+            const link = document.getElementById('ppt-link').value;
+            const file = document.getElementById('ppt-file').files[0];
+            if (link) {
+                contentDisplay.innerHTML = `<iframe src="${link}" style="width:100%; height:100%; border:none;"></iframe>`;
+                socket.emit('startPresentation', link);
+                togglePresentationModal();
+            } else if (file) {
+                const fd = new FormData();
+                fd.append('presentation', file);
+                fd.append('user', currentUsername);
+                fetch('/api/upload', { method: 'POST', body: fd }).then(r => r.json()).then(d => {
+                    socket.emit('startPresentation', d.path);
+                    initPDF(d.path);
+                    togglePresentationModal();
+                });
+            }
+        }
+
+        function loadHistory() {
+            fetch(`/api/history/presentations?user=${currentUsername}`).then(r => r.json()).then(list => {
+                const container = document.getElementById('history-list');
+                container.innerHTML = '';
+                if (list.length === 0) {
+                    container.innerHTML = '<p style="opacity:0.5; font-size:0.8rem;">No hay recientes</p>';
+                    return;
+                }
+                list.forEach((item, idx) => {
+                    const div = document.createElement('div');
+                    div.style.cssText = 'padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.1); cursor: pointer; display: flex; justify-content: space-between; align-items: center;';
+                    div.innerHTML = `
+                        <span style="font-size: 0.9rem;" onclick="loadFromHistory('${item.path}')">${item.name}</span>
+                        <i class="ph ph-trash" style="color: #ff6b6b; cursor: pointer;" onclick="deleteHistory('presentation', '${idx}')"></i>
+                    `;
+                    container.appendChild(div);
+                });
+            });
+        }
+
+        function loadFromHistory(path) {
+            socket.emit('startPresentation', path);
+            initPDF(path);
+            togglePresentationModal();
+        }
+
+        function deleteHistory(type, id) {
+            fetch(`/api/history/delete/${type}/${id}?user=${currentUsername}`, { method: 'DELETE' }).then(() => loadHistory());
+        }
+
+        function initPDF(url) {
+            contentDisplay.style.display = 'none';
+            pdfCanvas.style.display = 'block';
+            document.getElementById('slide-ctrls').style.display = 'flex';
+            pdfjsLib.getDocument(url).promise.then(p => {
+                pdfDoc = p;
+                socket.emit('setMaxSlides', p.numPages);
+                if (pageNum > p.numPages) pageNum = 1;
+                document.getElementById('slide-total').innerText = p.numPages;
+                renderPage(pageNum);
+                document.getElementById('slide-num').innerText = pageNum;
+            });
+        }
+
+        let currentRenderTask = null;
+
+        function renderPage(n) {
+            if (!pdfDoc) return;
+            if (currentRenderTask) {
+                currentRenderTask.cancel();
+            }
+            pdfDoc.getPage(n).then(page => {
+                const cw = container.clientWidth, ch = container.clientHeight;
+                const vp = page.getViewport({ scale: 1, rotation: 0 });
+                const scale = Math.min(cw / vp.width, ch / vp.height);
+                const viewport = page.getViewport({ scale: scale, rotation: 0 });
+
+                pdfCanvas.width = viewport.width;
+                pdfCanvas.height = viewport.height;
+                pdfCanvas.style.left = ((cw - viewport.width) / 2) + 'px';
+                pdfCanvas.style.top = ((ch - viewport.height) / 2) + 'px';
+                pdfCanvas.style.display = 'block';
+
+                const ctx = pdfCanvas.getContext('2d');
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.clearRect(0, 0, pdfCanvas.width, pdfCanvas.height);
+
+                currentRenderTask = page.render({ canvasContext: ctx, viewport: viewport });
+                currentRenderTask.promise.then(() => {
+                    currentRenderTask = null;
+                }).catch(err => {
+                    if (err.name === 'RenderingCancelledException') return;
+                    console.error("Render error:", err);
+                });
+            });
+        }
+
+        function nextSlide() {
+            if (!pdfDoc || pageNum >= pdfDoc.numPages) return;
+            pageNum++;
+            console.log('[DASHBOARD] nextSlide() called, new pageNum:', pageNum);
+            renderPage(pageNum);
+            document.getElementById('slide-num').innerText = pageNum;
+            console.log('[DASHBOARD] Emitting changeSlide:', pageNum);
+            socket.emit('changeSlide', pageNum);
+        }
+        function prevSlide() {
+            if (!pdfDoc || pageNum <= 1) return;
+            pageNum--;
+            console.log('[DASHBOARD] prevSlide() called, new pageNum:', pageNum);
+            renderPage(pageNum);
+            document.getElementById('slide-num').innerText = pageNum;
+            console.log('[DASHBOARD] Emitting changeSlide:', pageNum);
+            socket.emit('changeSlide', pageNum);
+        }
+
+        let dockTimeout;
+        const mainDock = document.getElementById('main-dock');
+        const dockTab = document.getElementById('dock-tab');
+
+        function resetDockTimer() {
+            clearTimeout(dockTimeout);
+            showDock();
+            dockTimeout = setTimeout(() => {
+                hideDock();
+            }, 30000);
+        }
+
+        function hideDock() {
+            mainDock.style.transform = 'translate(-50%, -150px)';
+            setTimeout(() => {
+                dockTab.style.display = 'flex';
+            }, 300);
+        }
+
+        function showDock() {
+            dockTab.style.display = 'none';
+            mainDock.style.transform = 'translate(-50%, 0)';
+        }
+
+        document.body.addEventListener('mousemove', resetDockTimer);
+        document.body.addEventListener('click', resetDockTimer);
+        document.body.addEventListener('touchstart', resetDockTimer);
+        resetDockTimer();
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(e => console.log(e));
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+        function resize() {
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            if (pdfDoc) renderPage(pageNum);
+        }
+        window.onresize = resize;
+        resize();
+
+        function setTool(t) {
+            currentTool = t;
+            canvas.style.pointerEvents = (t === 'pointer') ? 'none' : 'auto';
+            document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById('btn-' + t)?.classList.add('active');
+        }
+
+        canvas.onmousedown = (e) => {
+            if (currentTool === 'pointer') return;
+            isDrawing = true;
+            const r = canvas.getBoundingClientRect();
+            lastX = e.clientX - r.left;
+            lastY = e.clientY - r.top;
+        };
+        canvas.onmouseup = () => isDrawing = false;
+        canvas.onmousemove = (e) => {
+            if (!isDrawing) return;
+            const r = canvas.getBoundingClientRect();
+            const x = e.clientX - r.left, y = e.clientY - r.top;
+            ctx.beginPath(); ctx.moveTo(lastX, lastY); ctx.lineTo(x, y);
+            ctx.lineWidth = (currentTool === 'highlighter') ? 15 : 3;
+            ctx.strokeStyle = (currentTool === 'highlighter') ? 'rgba(255,255,0,0.4)' : '#ff0055';
+            ctx.lineCap = 'round'; ctx.stroke();
+            socket.emit('draw', { x0: lastX / canvas.width, y0: lastY / canvas.height, x1: x / canvas.width, y1: y / canvas.height, tool: currentTool });
+            lastX = x; lastY = y;
+        };
+        function clearCanvas() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            socket.emit('clearBoard');
+        }
+
+        let isWidgetProcessing = false;
+
+        window.openWidget = function (w) {
+            console.log('[DASHBOARD] openWidget Request:', w);
+            if (isWidgetProcessing) return;
+            isWidgetProcessing = true;
+
+            const overlay = document.getElementById('widget-overlay');
+            const iframe = document.getElementById('widget-iframe');
+
+            if (!overlay || !iframe) {
+                console.error('[DASHBOARD] CRITICAL: widget-overlay or iframe missing from DOM');
+                isWidgetProcessing = false;
+                return;
+            }
+
+            const map = {
+                'quiz': 'widgets/quiz/host.html',
+                'encuestas': 'widgets/encuestas/host.html',
+                'ruleta': 'widgets/ruleta/index.html',
+                'memoria': 'widgets/memoria/index.html',
+                'timer': 'widgets/timer/index.html'
+            };
+
+            if (map[w]) {
+                const url = map[w] + (map[w].includes('?') ? '&' : '?') + 'host=' + encodeURIComponent(currentUsername);
+                console.log('[DASHBOARD] Loading iframe URL:', url);
+                iframe.src = url;
+                overlay.style.display = 'block';
+                socket.emit('openWidget', w);
+            } else {
+                console.warn('[DASHBOARD] Unknown widget map key:', w);
+            }
+            isWidgetProcessing = false;
+        };
+
+        window.closeWidget = function () {
+            console.log('[DASHBOARD] closeWidget() Triggered');
+            if (isWidgetProcessing) return;
+            isWidgetProcessing = true;
+
+            const overlay = document.getElementById('widget-overlay');
+            const iframe = document.getElementById('widget-iframe');
+
+            if (overlay && overlay.style.display === 'none') {
+                isWidgetProcessing = false;
+                return;
+            }
+
+            if (overlay) overlay.style.display = 'none';
+            if (iframe) iframe.src = 'about:blank';
+
+            // Notify others
+            socket.emit('closeWidget');
+
+            if (pdfDoc) {
+                console.log('[DASHBOARD] Restoration: Re-rendering PDF');
+                if (currentRenderTask) {
+                    currentRenderTask.cancel();
+                    currentRenderTask = null;
+                }
+
+                if (contentDisplay) contentDisplay.style.display = 'none';
+
+                if (pdfCanvas) {
+                    pdfCanvas.style.display = 'block';
+                    pdfCanvas.style.visibility = 'visible';
+                    pdfCanvas.style.opacity = '1';
+                }
+
+                if (container) {
+                    container.style.display = 'block';
+                    container.style.visibility = 'visible';
+                }
+
+                const ctrls = document.getElementById('slide-ctrls');
+                if (ctrls) ctrls.style.display = 'flex';
+
+                setTimeout(() => {
+                    renderPage(pageNum);
+                    console.log('[DASHBOARD] Render complete');
+                    isWidgetProcessing = false;
+                }, 200);
+            } else {
+                console.log('[DASHBOARD] No PDF to restore');
+                if (contentDisplay) contentDisplay.style.display = 'flex';
+                if (pdfCanvas) pdfCanvas.style.display = 'none';
+                isWidgetProcessing = false;
+            }
+        };
+        socket.on('openWidget', (w) => {
+            console.log('[DASHBOARD] Remote openWidget:', w);
+            // Check if already open to avoid feedback
+            const overlay = document.getElementById('widget-overlay');
+            if (overlay && overlay.style.display === 'block') return;
+            window.openWidget(w);
+        });
+
+        socket.on('widgetClosed', () => {
+            console.log('[DASHBOARD] Remote widgetClosed');
+            // Check if already closed to avoid feedback
+            const overlay = document.getElementById('widget-overlay');
+            if (overlay && overlay.style.display === 'none') return;
+            window.closeWidget();
+        });
+
+        // SYNC MOBILE QR WITH HOST PARAM
+        fetch('/api/config').then(r => r.json()).then(d => {
+            const mobileUrl = `http://${d.ip}:${d.port}/mobile.html?host=${encodeURIComponent(currentUsername)}`;
+            const mobileImg = document.getElementById('mobile-qr');
+            const mobileTxt = document.getElementById('mobile-url');
+
+            if (mobileImg) {
+                mobileImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(mobileUrl)}`;
+            }
+            if (mobileTxt) {
+                mobileTxt.innerText = mobileUrl;
+            }
+        });
+
+        // EFFECTS & AUDIO
+        const sounds = {
+            curtain: new Audio('assets/audio/curtain.mp3'),
+            reaction: new Audio('assets/audio/pop.mp3'),
+            notif: new Audio('assets/audio/notif.mp3'),
+            drum: new Audio('assets/audio/drum.mp3'),
+            applause: new Audio('assets/audio/applause.mp3'),
+            silence: new Audio('assets/audio/silence.mp3')
+        };
+
+        function triggerEffect(e) { socket.emit('triggerEffect', e); }
+
+        socket.on('playEffect', (data) => {
+            console.log('Playing effect:', data);
+
+            if (data === 'curtain') {
+                const o = document.getElementById('effect-overlay');
+                // If it is currently displayed (block), we assume we want to open/hide it.
+                // But specifically: 
+                // 1. If hidden: Show it (Close curtain) -> active class
+                // 2. If showing and closed (active): Open it -> open class -> then hide.
+
+                if (o.style.display === 'block' && o.classList.contains('active') && !o.classList.contains('open')) {
+                    // It's closed (visual curtain is covering screen). Now open it.
+                    o.classList.add('open');
+                    setTimeout(() => {
+                        o.style.display = 'none';
+                        o.classList.remove('open');
+                        o.classList.remove('active');
+                    }, 1500);
+                } else {
+                    // It's hidden. Close the curtain (cover screen).
+                    o.style.display = 'block';
+                    // Force reflow
+                    void o.offsetWidth;
+                    o.classList.add('active');
+                    o.classList.remove('open');
+                }
+                sounds.curtain.play().catch(e => console.log("Audio not found:", e));
+            }
+            else if (data === 'drum') {
+                sounds.drum.currentTime = 0;
+                sounds.drum.play().catch(e => console.log("Audio not found:", e));
+            }
+            else if (data === 'applause') {
+                sounds.applause.currentTime = 0;
+                sounds.applause.play().catch(e => console.log("Audio not found:", e));
+                showVisualEmoji('👏', 20);
+            }
+            else if (data === 'silence') {
+                sounds.silence.currentTime = 0;
+                sounds.silence.play().catch(e => console.log("Audio not found:", e));
+                showSilenceVisual();
+            }
+        });
+
+        socket.on('reaction', (emoji) => {
+            sounds.reaction.currentTime = 0; sounds.reaction.play().catch(() => { });
+            showVisualEmoji(emoji, 1);
+        });
+
+        function showVisualEmoji(emoji, count) {
+            for (let i = 0; i < count; i++) {
+                setTimeout(() => {
+                    const d = document.createElement('div'); d.innerText = emoji;
+                    d.style.cssText = `position:fixed; left:${Math.random() * 90}%; bottom:-50px; font-size:${3 + Math.random() * 2}rem; transition: all 2s ease-out; z-index:2000; opacity:1; pointer-events:none;`;
+                    document.body.appendChild(d);
+
+                    // Trigger animation
+                    setTimeout(() => {
+                        d.style.bottom = (50 + Math.random() * 50) + '%';
+                        d.style.transform = `rotate(${Math.random() * 360}deg) scale(0.5)`;
+                        d.style.opacity = '0';
+                    }, 50);
+
+                    setTimeout(() => d.remove(), 2100);
+                }, i * 100);
+            }
+        }
+
+        function showSilenceVisual() {
+            const d = document.createElement('div');
+            d.innerHTML = '<i class="ph-fill ph-speaker-slash"></i>';
+            d.style.cssText = `
+                position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0);
+                font-size: 15rem; color: rgba(255, 50, 50, 0.8); z-index: 3000;
+                background: rgba(0,0,0,0.5); padding: 50px; border-radius: 50%;
+                backdrop-filter: blur(10px); transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+                pointer-events: none;
+            `;
+            document.body.appendChild(d);
+
+            setTimeout(() => d.style.transform = "translate(-50%, -50%) scale(1)", 50);
+            setTimeout(() => {
+                d.style.opacity = '0';
+                d.style.transition = 'opacity 0.5s';
+            }, 2000);
+            setTimeout(() => d.remove(), 2500);
+        }
+
+    </script>
+</body>
+
+</html>

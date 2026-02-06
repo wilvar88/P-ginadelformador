@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Participante - Interactividad</title>
+    <link rel="stylesheet" href="css/style.css">
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="js/pdf.js"></script>
+    <style>
+        body {
+            background: url('assets/backgrounds/Backgrounds.png') no-repeat center center fixed;
+            background-size: cover;
+            height: 100vh;
+            overflow: hidden;
+            position: relative;
+            margin: 0;
+            padding: 0;
+        }
+
+        #presentation-view {
+            position: absolute;
+            top: 5px;
+            left: 5px;
+            right: 5px;
+            bottom: 95px;
+            /* Space for emoji bar */
+            height: auto;
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 12px;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #pdf-canvas {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+
+        .controls {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 90px;
+            /* Compact but touchable height */
+            padding: 8px 10px;
+            padding-bottom: env(safe-area-inset-bottom, 10px);
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 6px;
+            background: rgba(0, 0, 0, 0.6);
+            /* Darker for better contrast */
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            align-items: center;
+            z-index: 100;
+        }
+
+        .react-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            font-size: 1.2rem;
+            /* Even more compact emojis */
+            padding: 5px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .react-btn:active {
+            transform: scale(0.9);
+            background: rgba(255, 255, 255, 0.3);
+        }
+
+        #widget-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 1000;
+            display: none;
+        }
+
+        /* CURTAIN SYNC */
+        #curtain-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 2000;
+            display: none;
+        }
+
+        .curtain {
+            position: absolute;
+            top: 0;
+            width: 50%;
+            height: 100%;
+            background: #8e0000;
+            background-image: repeating-linear-gradient(to right,
+                    rgba(0, 0, 0, 0) 0%,
+                    rgba(0, 0, 0, 0.2) 5%,
+                    rgba(0, 0, 0, 0) 10%);
+            box-shadow: inset 0 0 50px rgba(0, 0, 0, 0.5);
+            transition: transform 1.5s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .curtain-l {
+            left: 0;
+            transform-origin: left;
+        }
+
+        .curtain-r {
+            right: 0;
+            transform-origin: right;
+        }
+
+        #curtain-overlay.active .curtain-l {
+            transform: scaleX(1);
+        }
+
+        #curtain-overlay.active .curtain-r {
+            transform: scaleX(1);
+        }
+
+        #curtain-overlay.open .curtain-l {
+            transform: scaleX(0);
+        }
+
+        #curtain-overlay.open .curtain-r {
+            transform: scaleX(0);
+        }
+
+        .mobile-nav {
+            position: absolute;
+            bottom: 80px;
+            left: 0;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            padding: 0 20px;
+            pointer-events: none;
+        }
+
+        .nav-btn {
+            pointer-events: auto;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="presentation-view">
+        <canvas id="pdf-canvas"></canvas>
+        <div id="status-msg" style="color:white; text-align:center;">
+            <h3>Esperando presentación...</h3>
+            <p>El formador iniciará pronto.</p>
+        </div>
+
+        <!-- Navigation removed for participants as requested -->
+        <div class="mobile-nav" id="m-nav" style="display:none;"></div>
+    </div>
+
+    <div class="controls">
+        <button class="react-btn" onclick="sendEmoji('👍')">👍</button>
+        <button class="react-btn" onclick="sendEmoji('❤️')">❤️</button>
+        <button class="react-btn" onclick="sendEmoji('🔥')">🔥</button>
+        <button class="react-btn" onclick="sendEmoji('👏')">👏</button>
+        <button class="react-btn" onclick="sendEmoji('😮')">😮</button>
+        <button class="react-btn" onclick="sendEmoji('😂')">😂</button>
+        <button class="react-btn" onclick="sendEmoji('💡')">💡</button>
+        <button class="react-btn" onclick="sendEmoji('❓')">❓</button>
+    </div>
+
+    <div id="widget-container">
+        <iframe id="widget-frame" style="width:100%; height:100%; border:none;"></iframe>
+    </div>
+
+    <div id="curtain-overlay">
+        <div class="curtain curtain-l"></div>
+        <div class="curtain curtain-r"></div>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'js/pdf.worker.js';
+        const socket = io();
+        const canvas = document.getElementById('pdf-canvas');
+        const ctx = canvas.getContext('2d');
+        const urlParams = new URLSearchParams(window.location.search);
+        const hostTarget = urlParams.get('host') || 'default';
+        let pdfDoc = null;
+
+        const sounds = {
+            curtain: new Audio('assets/audio/curtain.mp3'),
+            pop: new Audio('assets/audio/pop.mp3'),
+            drum: new Audio('assets/audio/drum.mp3'),
+            applause: new Audio('assets/audio/applause.mp3'),
+            silence: new Audio('assets/audio/silence.mp3')
+        };
+
+        // IDENTIFY ROOM IMMEDIATELY ON CONNECT
+        socket.on('connect', () => {
+            console.log('[PARTICIPANT] Joining room for host:', hostTarget);
+            socket.emit('participant-identify', hostTarget);
+        });
+
+        function sendEmoji(e) { socket.emit('reaction', e); }
+
+        socket.on('syncState', (state) => {
+            if (state.currentPresentationUrl) {
+                if (state.currentPresentationUrl.includes('http')) {
+                    document.getElementById('presentation-view').innerHTML = `<iframe src="${state.currentPresentationUrl}" style="width:100%; height:100%; border:none;"></iframe>`;
+                } else {
+                    loadPDF(state.currentPresentationUrl, state.currentSlide);
+                }
+            }
+            if (state.currentWidget) openWidget(state.currentWidget);
+        });
+
+        socket.on('presentationStarted', (url) => {
+            if (url.includes('http')) {
+                document.getElementById('presentation-view').innerHTML = `<iframe src="${url}" style="width:100%; height:100%; border:none;"></iframe>`;
+            } else {
+                loadPDF(url, 1);
+            }
+        });
+
+        socket.on('slideChanged', (n) => {
+            console.log('[PARTICIPANT] ⚡ Received slideChanged:', n);
+            if (pdfDoc) renderPage(n);
+        });
+
+        socket.on('reaction', (emoji) => {
+            console.log('[PARTICIPANT] ⚡ Received reaction (shouldn\'t happen):', emoji);
+        });
+
+        function loadPDF(url, page) {
+            document.getElementById('status-msg').style.display = 'none';
+            document.getElementById('m-nav').style.display = 'flex';
+            pdfjsLib.getDocument(url).promise.then(p => {
+                pdfDoc = p;
+                renderPage(page);
+            });
+        }
+
+        let currentRenderTask = null;
+
+        function renderPage(n) {
+            if (currentRenderTask) {
+                currentRenderTask.cancel();
+            }
+
+            pdfDoc.getPage(n).then(page => {
+                const container = document.getElementById('presentation-view');
+                const cw = container.clientWidth;
+                const ch = container.clientHeight;
+
+                // 1. Calculate base scale to fit container
+                const vp = page.getViewport({ scale: 1, rotation: 0 });
+                const scale = Math.min(cw / vp.width, ch / vp.height);
+
+                // 2. Add DPR multiplication for High Quality (Retina)
+                const dpr = window.devicePixelRatio || 1;
+                const highResViewport = page.getViewport({ scale: scale * dpr, rotation: 0 });
+
+                // 3. Set visual size (CSS)
+                canvas.style.width = (highResViewport.width / dpr) + 'px';
+                canvas.style.height = (highResViewport.height / dpr) + 'px';
+
+                // 4. Set internal resolution (Drawing Buffer)
+                canvas.width = highResViewport.width;
+                canvas.height = highResViewport.height;
+
+                // Clean transform
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                currentRenderTask = page.render({
+                    canvasContext: ctx,
+                    viewport: highResViewport
+                });
+
+                currentRenderTask.promise.then(() => {
+                    currentRenderTask = null;
+                    console.log(`[PARTICIPANT] Page ${n} rendered at ${dpr}x quality`);
+                }).catch(err => {
+                    if (err.name === 'RenderingCancelledException') return;
+                    console.error("Render error:", err);
+                });
+            });
+        }
+
+        socket.on('openWidget', (w) => openWidget(w));
+        socket.on('widgetClosed', () => { document.getElementById('widget-container').style.display = 'none'; });
+
+        function openWidget(w) {
+            const map = { 'quiz': 'widgets/quiz/index.html', 'ruleta': 'widgets/ruleta/client.html', 'encuestas': 'widgets/encuestas/client.html', 'memoria': 'widgets/memory/index.html' };
+            if (map[w]) {
+                const url = map[w] + (map[w].includes('?') ? '&' : '?') + `host=${encodeURIComponent(hostTarget)}`;
+                document.getElementById('widget-frame').src = url;
+                document.getElementById('widget-container').style.display = 'block';
+            }
+        }
+
+        socket.on('playEffect', (data) => {
+            if (data === 'curtain') {
+                const o = document.getElementById('curtain-overlay');
+                if (o.style.display === 'block') {
+                    o.classList.add('open');
+                    setTimeout(() => { o.style.display = 'none'; o.classList.remove('open'); o.classList.remove('active'); }, 1500);
+                } else {
+                    o.style.display = 'block';
+                    o.classList.add('active');
+                }
+                sounds.curtain.play().catch(() => { });
+            }
+            else if (data === 'drum') {
+                sounds.drum.currentTime = 0;
+                sounds.drum.play().catch(() => { });
+            }
+            else if (data === 'applause') {
+                sounds.applause.currentTime = 0;
+                sounds.applause.play().catch(() => { });
+                showVisualEmoji('👏', 20);
+            }
+            else if (data === 'silence') {
+                sounds.silence.currentTime = 0;
+                sounds.silence.play().catch(() => { });
+                showSilenceVisual();
+            }
+        });
+
+        socket.on('reaction', (emoji) => {
+            // Participant can also see their own pop sound if they want
+            sounds.pop.currentTime = 0; sounds.pop.play().catch(() => { });
+            showVisualEmoji(emoji, 1);
+        });
+
+        function showVisualEmoji(emoji, count) {
+            for (let i = 0; i < count; i++) {
+                setTimeout(() => {
+                    const d = document.createElement('div'); d.innerText = emoji;
+                    d.style.cssText = `position:fixed; left:${Math.random() * 90}%; bottom:-50px; font-size:${3 + Math.random() * 2}rem; transition: all 2s ease-out; z-index:2000; opacity:1; pointer-events:none;`;
+                    document.body.appendChild(d);
+
+                    // Trigger animation
+                    setTimeout(() => {
+                        d.style.bottom = (50 + Math.random() * 50) + '%';
+                        d.style.transform = `rotate(${Math.random() * 360}deg) scale(0.5)`;
+                        d.style.opacity = '0';
+                    }, 50);
+
+                    setTimeout(() => d.remove(), 2100);
+                }, i * 100);
+            }
+        }
+
+        function showSilenceVisual() {
+            const d = document.createElement('div');
+            d.innerHTML = '<i class="ph-fill ph-speaker-slash"></i>';
+            d.style.cssText = `
+                position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0);
+                font-size: 15rem; color: rgba(255, 50, 50, 0.8); z-index: 3000;
+                background: rgba(0,0,0,0.5); padding: 50px; border-radius: 50%;
+                backdrop-filter: blur(10px); transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+                pointer-events: none;
+            `;
+            document.body.appendChild(d);
+
+            setTimeout(() => d.style.transform = "translate(-50%, -50%) scale(1)", 50);
+            setTimeout(() => {
+                d.style.opacity = '0';
+                d.style.transition = 'opacity 0.5s';
+            }, 2000);
+            setTimeout(() => d.remove(), 2500);
+        }
+    </script>
+</body>
+
+</html>
